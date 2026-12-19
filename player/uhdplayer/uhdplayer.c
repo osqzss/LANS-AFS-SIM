@@ -783,7 +783,8 @@ static void close_device(player_t *pl)
         uhd_usrp_free(&pl->usrp);
 }
 
-// Report underflows and sequence errors from the device.
+// Count underflows and sequence errors from the device. UHD prints its own
+// 'U' and 'S' for these, so nothing is printed here.
 static void *async_task(void *arg)
 {
     player_t *pl = (player_t *)arg;
@@ -806,12 +807,10 @@ static void *async_task(void *arg)
         case UHD_ASYNC_METADATA_EVENT_CODE_UNDERFLOW:
         case UHD_ASYNC_METADATA_EVENT_CODE_UNDERFLOW_IN_PACKET:
             atomic_fetch_add(&pl->underflows, 1);
-            fputc('U', stderr);
             break;
         case UHD_ASYNC_METADATA_EVENT_CODE_SEQ_ERROR:
         case UHD_ASYNC_METADATA_EVENT_CODE_SEQ_ERROR_IN_BURST:
             atomic_fetch_add(&pl->seq_errors, 1);
-            fputc('S', stderr);
             break;
         default:
             break;
@@ -1057,6 +1056,15 @@ int main(int argc, char *argv[])
     }
     else {
         uhd_tx_metadata_handle *md = &pl.md_sob;
+
+        // This thread sends to the device. afs_sim keeps every core busy
+        // in bursts, so ask for realtime priority; it needs rtprio, e.g.
+        // membership of the usrp group from UHD's limits.d/uhd.conf.
+        if (uhd_set_thread_priority(0.5f, true) == UHD_ERROR_NONE)
+            fprintf(stderr, "TX thread: realtime priority.\n");
+        else
+            fprintf(stderr, "Note: no realtime priority for the TX thread "
+                "(see README, \"Underflows\").\n");
 
         while ((n = next_block(&pl, NULL, &blk)) > 0) {
             if (send_samples(&pl, blk, n, &md) != 0) {

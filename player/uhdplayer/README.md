@@ -6,11 +6,13 @@ B210 (or a B210 clone) at the LANS AFS S-band frequency, 2492.028 MHz.
 no large I/Q file is needed:
 
 ```bash
-afs_sim -t 90 - 2>/dev/null | uhdplayer -
+OMP_NUM_THREADS=8 afs_sim -t 90 - 2>/dev/null | uhdplayer -
 ```
 
 Here, `-` selects `stdout` for `afs_sim` and `stdin` for `uhdplayer`. The
 `2>/dev/null` hides the console messages of `afs_sim` while streaming.
+`OMP_NUM_THREADS` leaves some CPU cores free for `uhdplayer`; see
+[Underflows](#underflows) for why and how many.
 
 > **Warning:** `uhdplayer` is a transmitter in a band used by real services.
 > Connect the USRP to the receiver with a cable and attenuators, or use a
@@ -149,7 +151,8 @@ prints a status line once a second:
   keeps up, and falls toward 0% when `afs_sim` is too slow.
 - `in`: input rate. 12 Msps needs 48 MB/s.
 - `underflows`: times the device (or the dry run) ran out of samples.
-  Each one is also shown as `U`. `S` marks a sequence error from the device.
+  Each one is also shown as `U` (printed by UHD with a device, by
+  `uhdplayer` in a dry run). UHD prints `S` for a sequence error.
 
 The program ends at the end of input, or with Ctrl-C. It then sends an
 end-of-burst to the device and prints a summary.
@@ -157,13 +160,48 @@ end-of-burst to the device and prints a summary.
 Exit status: 0 on success, 1 on an error (including empty input), 2 for a
 dry run with underflows.
 
+## Underflows
+
+`afs_sim` uses OpenMP and keeps every CPU core busy in short bursts. When
+`uhdplayer` cannot run while it does, the USB transfer stalls and the device
+underflows, even though the `ring` level stays near 100%. Two remedies:
+
+1. **Leave cores free for uhdplayer.** Limit the OpenMP threads of `afs_sim`
+   to fewer than the number of cores (see `nproc`):
+
+   ```bash
+   OMP_NUM_THREADS=8 afs_sim -t 90 - 2>/dev/null | uhdplayer -
+   ```
+
+   Check first with a dry run that this many threads still keeps up at your
+   sample rate.
+
+2. **Realtime priority.** `uhdplayer` asks for realtime priority for its
+   thread that sends to the device. Without permission it prints
+   `Note: no realtime priority for the TX thread` and goes on. UHD installs
+   `/etc/security/limits.d/uhd.conf`, which allows it for the `usrp` group:
+
+   ```bash
+   sudo usermod -aG usrp $USER   # then log out and in again
+   ulimit -r                     # should now print 99
+   ```
+
+Measured on a 12-core PC, USB 3, 12 Msps, 10 s each:
+
+| Input | Underflows |
+|---|---|
+| `afs_sim` pipe, all 12 OpenMP threads | 14 |
+| file (no `afs_sim` running) | 0 |
+| `afs_sim` pipe, `OMP_NUM_THREADS=8` | 0 |
+
 ## Troubleshooting
 
 - **No devices found**: check `uhd_find_devices`, the USB cable and the
   udev rules of UHD.
-- **Underflows (`U`) with the device but not in a dry run**: the USB link is
-  too slow. 12 Msps needs USB 3; USB 2 reaches about 8 Msps at best. UHD
-  shows the USB speed when it opens the device.
+- **Underflows (`U`) with the device but not in a dry run**: first see
+  [Underflows](#underflows). If they remain, check the USB link: 12 Msps
+  needs USB 3; USB 2 reaches about 8 Msps at best. UHD prints
+  `Operating over USB 3.` when it opens the device.
 - **Underflows in a dry run too, with the `ring` level near 0%**: `afs_sim`
   cannot produce samples in real time. Use a lower sample rate, or write the
   samples to a file first and play the file.
