@@ -7,3 +7,6 @@
 ./pocketsdr/
 ./rtklib/
 afs_sim
+
+player/uhdplayer/uhdplayer
+player/uhdplayer/PLAN.md
