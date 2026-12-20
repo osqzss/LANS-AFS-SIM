@@ -86,7 +86,14 @@ constexpr double PATH_SPLIT_FREQ = 2.0e9; // low / high TX band
 constexpr int16_t DAC_MAX = 2047; // I12 range is [-2048, 2047]
 constexpr int16_t DAC_MIN = -2048;
 
-constexpr size_t BLOCK_SAMPLES = 65536; // I/Q samples per ring block
+// I/Q samples per ring block and per TX call. LimeSuiteNG v25.1.0 copies
+// samples into a packet with a 16-bit count (SamplesPacket::push), so a call
+// with 65536 samples copies none and StreamTx spins forever. 43520 =
+// 32 x 1360 = 170 x 256 is a whole number of TX packets on both gateware
+// types (4096-byte FT601 packets, or 256-sample packets), so no call leaves
+// a partial packet behind. limegpsng uses the same size.
+constexpr size_t BLOCK_SAMPLES = 43520;
+constexpr uint32_t MAX_SAMPLES_PER_CALL = 43520; // keep each TX call below 65536
 constexpr double RING_SECONDS = 1.0; // ring buffer length
 constexpr double PREFILL_SECONDS = 0.3; // buffered before the stream starts
 constexpr int WAIT_TIMEOUT_MS = 100;
@@ -938,6 +945,7 @@ bool LimeTx::start()
 
 uint32_t LimeTx::sendOnce(const int16_t* iq, uint32_t n, bool flush)
 {
+    n = std::min(n, MAX_SAMPLES_PER_CALL); // see BLOCK_SAMPLES; send() loops for the rest
     const lime::complex12_t* bufs[1] = { reinterpret_cast<const lime::complex12_t*>(iq) };
 #if LIMENG_TX_API_TRANSMIT
     lime::StreamTxMeta meta{};

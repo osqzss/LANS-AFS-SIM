@@ -8,7 +8,7 @@ LimeSuite C API. `afs_sim` can write its samples straight into
 `limengplayer` through a pipe, so no large I/Q file is needed:
 
 ```bash
-OMP_NUM_THREADS=8 afs_sim -t 90 - 2>/dev/null | limengplayer -
+OMP_NUM_THREADS=6 afs_sim -t 90 - 2>/dev/null | limengplayer -
 ```
 
 Here, `-` selects `stdout` for `afs_sim` and `stdin` for `limengplayer`. The
@@ -31,8 +31,8 @@ the carrier frequency that `afs_sim` was built for, so the two must match:
 
 | Transmit at | Build afs_sim | limengplayer |
 |---|---|---|
-| S-band, 2492.028 MHz | `// #define DEMO_L1` commented out in `afs_sim.c` | (default) |
-| L1, 1575.42 MHz, for L-band front ends | `#define DEMO_L1` (as shipped) | `-f 1575.42` |
+| S-band, 2492.028 MHz | `// #define DEMO_L1` commented out in `afs_sim.c` (as shipped) | (default) |
+| L1, 1575.42 MHz, for L-band front ends | `#define DEMO_L1` | `-f 1575.42` |
 
 Rebuild `afs_sim` after changing `afs_sim.c`:
 
@@ -137,13 +137,14 @@ the frequency:
 
 | Board | below 2 GHz (L1) | 2 GHz and above (S-band) |
 |---|---|---|
-| LimeSDR Mini 2.0 | Band2 (measured) | Band1 (not yet measured) |
+| LimeSDR Mini 2.0 | Band2 (measured) | Band1 (streams; level not yet measured) |
 | LimeSDR USB | Band1 (not yet measured) | Band2 (not yet measured) |
 
 "Measured": at L1 on a Mini 2.0, Band2 gave about 7 dB more C/N0 than Band1
 at the same gain (measured with limegpsng, a GPS simulator built on the
-same LimeSuiteNG API). The other entries
-follow the board designs and still need a check: send the same signal on both
+same LimeSuiteNG API). At S-band, Band1 on a Mini 2.0 streamed
+afs_sim at 12 MS/s without problems, but its level has not been compared
+with Band2. The other entries follow the board designs and still need a check: send the same signal on both
 paths with `-a Band1` and `-a Band2` and compare the level on a spectrum
 analyser or the C/N0 in the receiver.
 
@@ -199,7 +200,9 @@ prints a status line once a second:
   `afs_sim` keeps up, and falls toward 0% when `afs_sim` is too slow.
 - `in`: input rate. 12 MS/s needs 48 MB/s.
 - `fifo`: fill level of LimeSuiteNG's TX buffer (about 60 ms at 12 MS/s).
-  It stays near 100% while the player keeps up.
+  It stays near 100% while the player keeps up. This buffer is on the PC:
+  at 100% the device can still run out of samples if LimeSuiteNG's own USB
+  thread does not get the CPU in time (see [Underflows](#underflows)).
 - `underflows`: times the device ran out of samples, and in brackets the
   total time it had none. Each one is also shown as `U`.
 - `clipped`: input values outside the 12-bit range.
@@ -215,8 +218,8 @@ has caught up again, not while it happens. Gaps shorter than 1 ms are not
 counted.
 
 At start-up LimeSuiteNG may print a "Low calibration test signal level"
-warning during TX calibration; in tests with limegpsng it had no visible
-effect.
+warning during TX calibration. In tests with limegpsng (L1) and with
+limengplayer on a Mini 2.0 at S-band it had no visible effect.
 
 The program ends at the end of input, or with Ctrl-C.
 
@@ -229,15 +232,21 @@ dry run with underflows.
 the Mini 2.0 and the LimeSDR USB. Lower the sample rate on USB 2.
 
 `afs_sim` uses OpenMP and keeps every CPU core busy in short bursts. When
-`limengplayer` cannot run while it does, the device runs out of samples even
-though the `ring` level stays near 100%. Two remedies:
+`limengplayer` and LimeSuiteNG's USB thread cannot run while it does, the
+device runs out of samples even though the `ring` and `fifo` levels stay near
+100%. Two remedies:
 
 1. **Leave cores free for limengplayer.** Limit the OpenMP threads of
    `afs_sim` to fewer than the number of cores (see `nproc`):
 
    ```bash
-   OMP_NUM_THREADS=8 afs_sim -t 90 - 2>/dev/null | limengplayer -
+   OMP_NUM_THREADS=6 afs_sim -t 90 - 2>/dev/null | limengplayer -
    ```
+
+   About half the cores is a good start. On a 12-core PC with a Mini 2.0 at
+   12 MS/s, a 30 s run had 19 underflows (32 ms) with 8 threads and 1
+   (1.2 ms, at start-up) with 6; 6 threads still produced 48 MB/s. Playing a
+   file, with `afs_sim` not running, gave none.
 
    Check first with a dry run that this many threads still keeps up at your
    sample rate.
