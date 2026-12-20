@@ -27,8 +27,8 @@ the carrier frequency that `afs_sim` was built for, so the two must match:
 
 | Transmit at | Build afs_sim | bladeplayer |
 |---|---|---|
-| S-band, 2492.028 MHz | `// #define DEMO_L1` commented out in `afs_sim.c` | (default) |
-| L1, 1575.42 MHz, for L-band front ends | `#define DEMO_L1` (as shipped) | `-f 1575.42` |
+| S-band, 2492.028 MHz | `// #define DEMO_L1` commented out in `afs_sim.c` (as shipped) | (default) |
+| L1, 1575.42 MHz, for L-band front ends | `#define DEMO_L1` | `-f 1575.42` |
 
 Rebuild `afs_sim` after changing `afs_sim.c` (`make clean && make`).
 `bladeplayer` cannot tell from the samples which build made them. It prints
@@ -79,8 +79,13 @@ The Windows build has not been tested yet.
   where libbladeRF finds it, for example
   `~/.config/Nuand/bladeRF/hostedx115.rbf` (or `hostedx40.rbf`), or load
   it with `-F <file>`.
-- **bladeRF 2.0 micro**: the FPGA is usually in the board's flash. If it is
-  not, give `hostedxA4.rbf` or `hostedxA9.rbf` the same way.
+- **bladeRF 2.0 micro**: the FPGA is usually in the board's flash, but a
+  board may come without it (`bladeplayer --list` then shows "FPGA not
+  loaded"). Put `hostedxA4.rbf` or `hostedxA9.rbf` in the same directory,
+  load it with `-F <file>` or `bladeRF-cli -l <file>`, or write it to the
+  flash with `bladeRF-cli -L <file>`. The FPGA version must match
+  libbladeRF; libbladeRF 2.6.x needs FPGA 0.16.0
+  (https://www.nuand.com/fpga/v0.16.0/hostedxA4.rbf).
 - **TX DC calibration (bladeRF x40/x115)**: libbladeRF applies the table
   `<serial>_dc_tx.tbl` from the same directory when it exists. Without it the
   carrier leakage at the centre frequency is higher. Make it once with
@@ -205,6 +210,12 @@ Tested on a bladeRF x115 (FPGA 0.16.0, USB 3): the clock ran at 12.000 MS/s,
 and a 1.5 s pause in the input was reported as one underflow of 416 ms
 (1.5 s minus the 1 s of samples in the ring and the 0.09 s in the device
 queue).
+
+Tested on a bladeRF 2.0 micro xA4 (firmware 2.6.0, FPGA 0.16.0, USB 3) at
+2492.028 MHz, 12 MS/s, TX1: a 30 s `afs_sim` pipe with
+`OMP_NUM_THREADS=6` on a 12-core PC had no underflows. The deficit stayed
+between -2.2 and -0.1 ms of its baseline, with 86.7 ms in the device
+queue, and the clock read 12.0006 MS/s against the host clock.
 
 The program ends at the end of input, or with Ctrl-C.
 
