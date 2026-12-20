@@ -11,7 +11,7 @@
 #include "afs_nav.h"
 #include "afs_rand.h"
 
-#define DEMO_L1
+// #define DEMO_L1
 
 #ifdef DEMO_L1
 #define LAMBDA (0.190293672798365)
